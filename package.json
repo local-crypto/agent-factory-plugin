@@ -1,0 +1,17 @@
+{
+  "name": "agent-factory-pilot",
+  "version": "0.2.1",
+  "type": "module",
+  "private": true,
+  "files": [
+    "openclaw.plugin.json",
+    "telegram-intake.mjs",
+    "lib/gateway-host.cjs",
+    "lib/queue.cjs"
+  ],
+  "openclaw": {
+    "extensions": [
+      "./telegram-intake.mjs"
+    ]
+  }
+}

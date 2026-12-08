@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "project_name": {"type": "string"},
+    "phase": {
+      "type": "string",
+      "enum": ["ideation", "spec_review", "building", "testing", "deploying", "done", "blocked"],
+      "default": "ideation"
+    },
+    "active_task_id": {"type": "string"},
+    "attempt_count": {"type": "integer", "minimum": 0, "default": 0},
+    "max_attempts": {"type": "integer", "minimum": 1, "default": 3},
+    "active_mcps": {"type": "array", "items": {"type": "string"}},
+    "last_test_summary": {"type": "string"},
+    "last_commit": {"type": "string"},
+    "checkpoint": {
+      "type": "object",
+      "properties": {
+        "phase": {"type": "string"},
+        "active_task_id": {"type": "string"},
+        "next_step": {"type": "string"},
+        "touched_files": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+        "timestamp": {"type": "string"}
+      }
+    }
+  },
+  "required": ["project_name", "phase"]
+}

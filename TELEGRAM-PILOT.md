@@ -1,0 +1,10 @@
+# Telegram pilot deployment prerequisites
+
+lib/telegram-pilot.cjs exports a Gateway registration factory, not an installed plugin. Bindings, access and Telegram delivery were not exercised live.
+
+1. Package a trusted deployment entry that exports the factory's registration object, with matching agent-factory-pilot ID in openclaw.plugin.json (including configSchema) and the extension entry in package.json (openclaw.extensions). Discover, trust and enable it under operator policy. Use a Gateway Node runtime with node:sqlite and a private, persistent SQLite directory shared with the separate queue owner.
+2. Configure one exact account/group/topic, repository/base branch and numeric Telegram sender IDs for approvers. The plugin must own the topic's core-managed conversation binding; an agent routing binding is not enough. See the installed SDK channel docs, Awaited conversation binding mutations. In an isolated Gateway test topic, prove that literal /factory commands reach inbound_claim, and that account, group, conversation, thread, sender, message ID and commandAuthorized match gateway-host.cjs. The concrete binding/provisioning and real Telegram normalization have not been proven. Do not weaken checks if admission fails.
+3. Implement trusted prepare (pinned checkout/custody), query (read-only), and resolveSpec (immutable commit/artifact verification) adapters. The notification adapter wake(project) must be bounded and idempotent; return literal true only on confirmed notification. It receives no prompt, requester identity, or Gateway capability. The queue is authoritative: the independent dispatcher must reconcile missed notifications and restart without reclaiming leases from possibly live workers. Replies intentionally omit query content and internal errors.
+4. Before admitting workers, prove isolated custody, exact start and confirmed cancellation, lease renewal/reconciliation and private commit-bound receipts through the supervisor. No worker execution or landing is implemented by this bridge. Keep landing disabled.
+
+Local test: node --test agent-factory/test/telegram-pilot.test.cjs
