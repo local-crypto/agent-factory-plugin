@@ -76,7 +76,7 @@ Worker inference uses the OpenClaw plugin SDK api.runtime.llm.complete() from in
 Set plugins.entries.agent-factory-pilot.config to include:
 
 - project: registered Factory project key.
-- localRepo: absolute WSL path to the target Git repository on main; never use /mnt/c/.
+- localRepo: required before you run the worker; absolute WSL path to the target Git repository on main; never use /mnt/c/.
 - localState (optional): absolute WSL path for private state; default is <localRepo>/.factory-local.
 
 Queue and custody data remain inside this native Linux directory with mode 0700. The packaged local plugin does not register Telegram intake. The retained legacy source entry targets topic 31 only; topic 27 is retired.

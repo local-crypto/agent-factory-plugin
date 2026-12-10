@@ -11,8 +11,12 @@ export default defineToolPlugin({
   description: 'Executes queued Factory tasks locally using OpenClaw Gateway model routing and configured fallbacks.',
   configSchema: Type.Object({
     project: Type.String({ pattern: projectPattern }),
-    localRepo: Type.String({ minLength: 1 }),
+    localRepo: Type.Optional(Type.String({ minLength: 1 })),
     localState: Type.Optional(Type.String({ minLength: 1 })),
+    account: Type.Optional(Type.String({ minLength: 1 })),
+    bindingSenderId: Type.Optional(Type.String({ pattern: '^[1-9][0-9]*$' })),
+    targetBranch: Type.Optional(Type.String({ pattern: '^main$' })),
+    queuePath: Type.Optional(Type.String({ minLength: 1 })),
   }, { additionalProperties: false }),
   tools: tool => [tool({
     name: 'factory_local_tick',
@@ -20,6 +24,9 @@ export default defineToolPlugin({
     description: 'Run one autonomous queue tick. Uses Gateway-configured models and fallbacks; state stays in a private native Linux filesystem and accepted commits fast-forward main only.',
     parameters: Type.Object({}, { additionalProperties: false }),
     async execute(_params, config, { api }) {
+      if (typeof config.localRepo !== 'string' || !config.localRepo.trim()) {
+        throw new Error('Configure plugins.entries.agent-factory-pilot.config.localRepo before running local ticks');
+      }
       const repo = path.resolve(config.localRepo);
       if (repo !== config.localRepo || repo === '/mnt' || repo.startsWith('/mnt/')) {
         throw new Error('localRepo must be a canonical absolute path on the native Linux filesystem, not /mnt');
