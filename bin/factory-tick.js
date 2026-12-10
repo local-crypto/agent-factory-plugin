@@ -65,4 +65,4 @@ export async function runFactoryTick({env=process.env,complete}={}){
   try{await autoApproveCompleted(queue,repo,project);const result=await coordinator.start(project);await autoApproveCompleted(queue,repo,project);return{started:Boolean(result),project,main:git(repo,'rev-parse','HEAD')};}
   finally{for(const checkout of [...prepared]){try{const slot=slots.get(checkout);if(slot){custody.release(slot);slots.delete(checkout);}else custody.discard(checkout);}catch{}prepared.delete(checkout);}queue.close();}
 }
-const entry=fileURLToPath(import.meta.url);if(process.argv[1]&&path.resolve(process.argv[1])===entry){try{console.log(JSON.stringify(await runFactoryTick()));}catch(e){console.error(e.stack||e);process.exitCode=1;}}
+const entry=fileURLToPath(import.meta.url);if(process.argv[1]&&path.resolve(process.argv[1])===entry){runFactoryTick().then(result=>{console.log(JSON.stringify(result));}).catch(e=>{console.error(e.stack||e);process.exitCode=1;});}
