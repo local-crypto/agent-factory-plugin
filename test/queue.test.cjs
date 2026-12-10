@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { openQueue } = require('../lib/queue.cjs');
+const { openQueue, inspectQueue } = require('../lib/queue.cjs');
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-queue-'));
@@ -22,7 +22,7 @@ function fixture(t) {
     for (const q of handles) q.close();
     rmSync(dir, { recursive: true });
   });
-  return { open, advance: n => { now += n; } };
+  return { open, path, advance: n => { now += n; } };
 }
 const intake = (q, tasks, extra = {}) => q.intake({ eventId: 'e', project: 'p', work: 'w', intent: 'code', tasks, ...extra });
 const spec = id => ({ id, kind: 'spec' });
@@ -42,6 +42,20 @@ test('intake rolls back a bad batch; dedup survives reopening', t => {
   assert.equal(next.getTask('p', 'two'), null);
   assert.throws(() => intake(next, [spec('two')], { eventId: 'q', intent: 'query' }), /not permitted/);
   assert.throws(() => intake(next, [{ id: 'impl', kind: 'implementation', revision: 'r' }], { eventId: 'r', intent: 'research' }), /not permitted/);
+});
+
+test('queue status inspection is read-only and bounds task details', t => {
+  const { open, path } = fixture(t);
+  const q = open();
+  intake(q, [spec('one'), spec('two')]);
+  const claim = q.claim('p', 'worker');
+  q.checkpoint(claim, { nextAction: 'verify safely', completedSteps: ['step one'] });
+  const status = inspectQueue(path, 'p');
+  assert.equal(status.integrity, 'ok');
+  assert.deepEqual(status.counts, { active: 1, pending: 1 });
+  assert.equal(status.tasks[0].id, 'two');
+  assert.equal(status.tasks[0].checkpoint.nextAction, 'verify safely');
+  assert.throws(() => inspectQueue(path, 'p', 101), /invalid status limit/);
 });
 
 test('LIFO among eligible tasks and one claim per project across connections', t => {

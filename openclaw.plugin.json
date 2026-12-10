@@ -1,9 +1,9 @@
 {
   "id": "agent-factory-pilot",
   "name": "Agent Factory local execution",
-  "description": "Executes queued Factory tasks locally using OpenClaw Gateway model routing and configured fallbacks.",
+  "description": "Drains eligible Factory tasks sequentially using Gateway model routing and exposes read-only queue status.",
   "contracts": {
-    "tools": ["factory_local_tick"]
+    "tools": ["factory_local_tick", "factory_queue_status"]
   },
   "configSchema": {
     "type": "object",

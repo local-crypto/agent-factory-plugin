@@ -28,7 +28,7 @@ function makePacket(checkout,context,baseRevision){const taskId=context.taskId;c
   return{...context,untrustedRepositoryContext:{...packet.untrustedRepositoryContext,researchFindings:research}};
 }
 async function autoApproveCompleted(queue,repo,project){const root=path.join(repo,'agents','specs');if(!fs.existsSync(root))return;for(const work of fs.readdirSync(root)){if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(work))continue;const spec=queue.getTask(project,work+'-spec');if(!spec||spec.status!=='done'||spec.payload?.autoApprove!==true)continue;const revision=spec.evidence?.specRevision;if(!REV.test(revision||''))continue;const impl=work+'-impl-'+createHash('sha256').update(revision).digest('hex').slice(0,24);if(!queue.getTask(project,impl))continue;queue.approve({eventId:'local-auto-approval:'+project+':'+work+':'+revision,project,work,revision});}}
-export async function runFactoryTick({env=process.env,complete}={}){
+export async function runFactoryTick({env=process.env,complete,onProgress}={}){
   if(process.platform!=='linux'||process.getuid?.()===0)throw new Error('Rootless Linux host required');process.umask(0o077);
   if(typeof complete!=='function')throw new Error('Factory ticks must run through the Gateway model runtime');
   if(!env.FACTORY_REPO)throw new Error('FACTORY_REPO and FACTORY_PROJECT are required');const repo=native(env.FACTORY_REPO);const project=env.FACTORY_PROJECT;if(!repo||!project||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(project))throw new Error('FACTORY_REPO and valid FACTORY_PROJECT are required');
@@ -43,11 +43,12 @@ export async function runFactoryTick({env=process.env,complete}={}){
   coordinator=createCoordinator({queue,routes:[{account:'local',group:'-1',topic:'1',project,repository:remote,branch:'main',approvers:[]}],authenticate:async()=>null,prepare,query:async()=>'',resolveSpec,
     dispatch:async({target:t,checkout,token,context,prompt,checkpoint})=>{
       const r=repoFor(t);const base=actualBases.get(checkout);if(!base)throw new Error('Missing checkout base pin');
+      if(typeof onProgress==='function')try{await onProgress({phase:'task-started'});}catch{}
       const slot=custody.reserve({target,checkout,revision:base,token});slots.set(checkout,slot);
       try{
         const pinnedContext={...context,revision:context.revision||base};let effectiveContext=makePacket(checkout,pinnedContext,base);
         if(checkpoint?.artifactCommit&&checkpoint?.bundleName){const bundle=path.join(state,checkpoint.bundleName);const st=fs.lstatSync(bundle);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('Invalid resume bundle');const dest=path.join(checkout,'.factory-resume.bundle');fs.copyFileSync(bundle,dest,fs.constants.COPYFILE_EXCL);shellResult(checkout,'git fetch --no-tags /workspace/.factory-resume.bundle '+checkpoint.artifactCommit+' && git merge-base --is-ancestor '+base+' '+checkpoint.artifactCommit+' && git checkout --detach '+checkpoint.artifactCommit+' && rm -f /workspace/.factory-resume.bundle');effectiveContext={...effectiveContext,revision:checkpoint.artifactCommit};}
-        let heartbeat=Promise.resolve();const timer=setInterval(()=>{heartbeat=heartbeat.then(()=>coordinator.workerReceipt(token,{kind:'checkpoint',checkpoint:{...(checkpoint||{}),nextAction:'Gateway model worker is active; continue from the current action.'}})).catch(e=>console.error('lease renewal failed:',e.message));},5*60*1000);timer.unref?.();
+        let heartbeat=Promise.resolve();const timer=setInterval(()=>{heartbeat=heartbeat.then(()=>coordinator.workerReceipt(token,{kind:'checkpoint',checkpoint:{...(checkpoint||{}),nextAction:'Gateway model worker is active; continue from the current action.'}})).catch(e=>console.error('lease renewal failed:',e.message));if(typeof onProgress==='function')try{onProgress({phase:'task-active'});}catch{}},5*60*1000);timer.unref?.();
         let receipt;try{receipt=await runGatewayTask({checkout,context:effectiveContext,prompt,checkpoint,complete});}finally{clearInterval(timer);await heartbeat;}
         if(receipt.kind==='rotate'){
           const head=await custody.candidate(slot,{token,slotId:slot.id,base});if(head!==receipt.checkpoint.artifactCommit)throw new Error('Rotation commit failed custody verification');
@@ -62,7 +63,7 @@ export async function runFactoryTick({env=process.env,complete}={}){
         if(checkpoint?.bundleName&&/^checkpoint-[a-f0-9]{32}\.bundle$/.test(checkpoint.bundleName)){const oldBundle=path.join(state,checkpoint.bundleName);if(fs.existsSync(oldBundle))fs.unlinkSync(oldBundle);}
       }finally{const active=slots.get(checkout);if(active){custody.release(active);slots.delete(checkout);}prepared.delete(checkout);actualBases.delete(checkout);}
     }});
-  try{await autoApproveCompleted(queue,repo,project);const result=await coordinator.start(project);await autoApproveCompleted(queue,repo,project);return{started:Boolean(result),project,main:git(repo,'rev-parse','HEAD')};}
+  try{await autoApproveCompleted(queue,repo,project);let tasksProcessed=0;let lastTask=null;for(;;){const claim=await coordinator.start(project);if(!claim)break;tasksProcessed++;lastTask=claim.id;if(typeof onProgress==='function')try{await onProgress({phase:'task-finished',tasksProcessed});}catch{}await autoApproveCompleted(queue,repo,project);}return{started:tasksProcessed>0,tasksProcessed,lastTask,project,main:git(repo,'rev-parse','HEAD')};}
   finally{for(const checkout of [...prepared]){try{const slot=slots.get(checkout);if(slot){custody.release(slot);slots.delete(checkout);}else custody.discard(checkout);}catch{}prepared.delete(checkout);}queue.close();}
 }
 const entry=fileURLToPath(import.meta.url);if(process.argv[1]&&path.resolve(process.argv[1])===entry){runFactoryTick().then(result=>{console.log(JSON.stringify(result));}).catch(e=>{console.error(e.stack||e);process.exitCode=1;});}

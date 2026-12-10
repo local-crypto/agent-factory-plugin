@@ -81,11 +81,15 @@ Set plugins.entries.agent-factory-pilot.config to include:
 
 Queue and custody data remain inside this native Linux directory with mode 0700. The packaged local plugin does not register Telegram intake. The retained legacy source entry targets topic 31 only; topic 27 is retired.
 
-After installing this source version, reload the Gateway plugin and verify factory_local_tick is visible in the agent tool catalog. Then a daily 02:00 Europe/Berlin cron can invoke only that tool:
+After installing this source version, reload the Gateway plugin and verify both `factory_local_tick` and `factory_queue_status` are visible to the authorized main agent. The existing daily 02:00 Europe/Berlin cron should invoke only `factory_local_tick`; a tick now drains eligible tasks sequentially until none remain, including dependents made ready by the preceding task. Keep the daily schedule as a recovery trigger, not as the per-task cadence.
 
-    openclaw cron add --name "Agent Factory local queue" --cron "0 2 * * *" --tz Europe/Berlin --agent main --session isolated --tools factory_local_tick --message "Call factory_local_tick once. Report its returned result; do not claim completion unless it confirms completion." --no-deliver --timeout-seconds 0
+    openclaw cron add --name "Agent Factory local queue" --cron "0 2 * * *" --tz Europe/Berlin --agent main --session isolated --tools factory_local_tick --message "Call factory_local_tick. Report its returned task count and final queue result." --no-deliver --timeout-seconds 0
 
-Run this only after verifying the tool is loaded. Confirm with openclaw cron list and inspect a run with openclaw cron runs <job-id>.
+Run this only after verifying the tool is loaded. Confirm with `openclaw cron list` and inspect a run with `openclaw cron runs <job-id>`. The queue tool processes work in one invocation, so a long backlog can make that invocation long-running; if it fails or is interrupted, task leases/checkpoints allow a later tick to recover.
+
+In an authorized owner chat, `factory_queue_status` returns grouped counts and up to 50 recent task/checkpoint summaries using a read-only database connection. It does not send push updates. Ask the assistant for “Factory status” while a run is active to inspect progress; checkpoints are written during long actions.
+
+This pilot still uses a custom role worker, not a normal OpenClaw agent turn. It does not inherit this chat's full MCP/plugin/skill tool surface or conversation memory. Project continuity is kept in the private SQLite queue plus versioned `agents/specs` artifacts, checkpoints, evidence, and custody bundles. The worker rotates its model context around 40k tokens and resumes from a durable checkpoint in a fresh model context. A chat change cannot rewrite a pinned active task; this release does not yet provide a live change-request/pause control, nor does the current intake expand a spec into 1,000 separately queued tasks. Capture a change in chat and queue a linked follow-up once the active task is safely complete.
 
 ### Queue work locally
 

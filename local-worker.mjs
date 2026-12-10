@@ -1,14 +1,18 @@
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { runFactoryTick } from './bin/factory-tick.js';
+const require = createRequire(import.meta.url);
+const { inspectQueue } = require('./lib/queue.cjs');
 
 const projectPattern = '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$';
 
 export default defineToolPlugin({
   id: 'agent-factory-pilot',
   name: 'Agent Factory local execution',
-  description: 'Executes queued Factory tasks locally using OpenClaw Gateway model routing and configured fallbacks.',
+  description: 'Drains eligible Factory tasks sequentially using OpenClaw Gateway model routing and configured fallbacks; exposes a read-only queue status tool.',
   configSchema: Type.Object({
     project: Type.String({ pattern: projectPattern }),
     localRepo: Type.Optional(Type.String({ minLength: 1 })),
@@ -21,9 +25,9 @@ export default defineToolPlugin({
   tools: tool => [tool({
     name: 'factory_local_tick',
     label: 'Factory local tick',
-    description: 'Run one autonomous queue tick. Uses Gateway-configured models and fallbacks; state stays in a private native Linux filesystem and accepted commits fast-forward main only.',
+    description: 'Drain eligible queue tasks sequentially until none remain. Uses Gateway-configured models and fallbacks; state stays in a private native Linux filesystem and accepted commits fast-forward main only.',
     parameters: Type.Object({}, { additionalProperties: false }),
-    async execute(_params, config, { api }) {
+    async execute(_params, config, { api, onUpdate }) {
       if (typeof config.localRepo !== 'string' || !config.localRepo.trim()) {
         throw new Error('Configure plugins.entries.agent-factory-pilot.config.localRepo before running local ticks');
       }
@@ -49,7 +53,28 @@ export default defineToolPlugin({
           ...request,
           purpose: 'agent-factory.local-worker',
         }),
+        onProgress: ({ phase, tasksProcessed }) => onUpdate?.({
+          content: [{ type: 'text', text: 'Factory queue is continuing.' }],
+          details: { tasksProcessed },
+          progress: { text: phase === 'task-started' ? 'Factory queue: task started; it will continue automatically.' : phase === 'task-active' ? 'Factory queue: current task is still running; its lease/checkpoint was refreshed.' : 'Factory queue: ' + tasksProcessed + ' task(s) finished; checking the next eligible task.', visibility: 'channel', privacy: 'public', id: 'factory-queue-progress' },
+        }),
       });
+    },
+  }), tool({
+    name: 'factory_queue_status',
+    label: 'Factory queue status',
+    description: 'Read the current Factory task counts, recent checkpoints, and completion summaries without modifying queue state.',
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute(_params, config) {
+      if (typeof config.localRepo !== 'string' || !path.isAbsolute(config.localRepo)) throw new Error('Configure an absolute Factory localRepo before reading status');
+      const repo = path.resolve(config.localRepo);
+      if (repo !== config.localRepo || repo === '/mnt' || repo.startsWith('/mnt/')) throw new Error('localRepo must be a canonical native Linux path');
+      const state = path.resolve(config.localState || path.join(repo, '.factory-local'));
+      if (state !== (config.localState || path.join(repo, '.factory-local')) || state === '/mnt' || state.startsWith('/mnt/')) throw new Error('Factory state must be a canonical native Linux path');
+      const queuePath = path.join(state, 'queue.sqlite');
+      if (!existsSync(queuePath)) return { project: config.project, initialized: false, counts: {}, tasks: [] };
+      const result = inspectQueue(queuePath, config.project, 50);
+      return { ...result, initialized: true };
     },
   })],
 });
