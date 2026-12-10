@@ -1,36 +1,23 @@
 {
   "id": "agent-factory-pilot",
-  "name": "Agent Factory Telegram intake",
-  "description": "Queues research and code requests from one Telegram pilot topic only.",
+  "name": "Agent Factory local execution",
+  "description": "Executes queued Factory tasks locally using OpenClaw Gateway model routing and configured fallbacks.",
+  "contracts": {
+    "tools": ["factory_local_tick"]
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "required": [
-      "account",
-      "bindingSenderId",
-      "project",
-      "queuePath"
-    ],
+    "required": ["project", "localRepo"],
     "properties": {
-      "account": {
+      "localRepo": { "type": "string", "minLength": 1 },
+      "localState": {
         "type": "string",
         "minLength": 1
-      },
-      "bindingSenderId": {
-        "type": "string",
-        "pattern": "^[1-9][0-9]*$"
       },
       "project": {
         "type": "string",
         "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
-      },
-      "targetBranch": {
-        "type": "string",
-        "pattern": "^main$"
-      },
-      "queuePath": {
-        "type": "string",
-        "pattern": "^/"
       }
     }
   }

@@ -1,17 +1,28 @@
 {
   "name": "agent-factory-pilot",
-  "version": "0.2.1",
+  "version": "0.3.0",
+  "description": "Local autonomous Agent Factory execution using the OpenClaw Gateway model runtime.",
   "type": "module",
   "private": true,
   "files": [
     "openclaw.plugin.json",
-    "telegram-intake.mjs",
-    "lib/gateway-host.cjs",
-    "lib/queue.cjs"
+    "README.md",
+    "local-worker.mjs",
+    "bin/",
+    "lib/"
   ],
+  "dependencies": {
+    "typebox": "1.4.3"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.3"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": { "optional": true }
+  },
   "openclaw": {
     "extensions": [
-      "./telegram-intake.mjs"
+      "./local-worker.mjs"
     ]
   }
 }

@@ -5,7 +5,7 @@ import gateway from './lib/gateway-host.cjs';
 import queueLib from './lib/queue.cjs';
 
 const group = '-1005996733711';
-const topic = '27';
+const topic = '31';
 const name = 'Agent Factory Telegram intake';
 
 function openPrivateQueue(path) {
@@ -47,7 +47,7 @@ export default {
         }
         const existing = await ctx.getCurrentConversationBinding();
         if (existing) return { text: 'Factory already owns the pilot binding.' };
-        const result = await ctx.requestConversationBinding({ summary: 'Route topic 27 Factory intake to its SQLite queue; no dispatch.' });
+        const result = await ctx.requestConversationBinding({ summary: 'Route topic 31 Factory intake to its SQLite queue; no dispatch.' });
         if (result.status === 'pending') return result.reply;
         if (result.status === 'bound') return { text: 'Factory pilot bound.' };
         return { text: result.message ?? 'Factory binding unconfirmed; inspect before retrying.' };

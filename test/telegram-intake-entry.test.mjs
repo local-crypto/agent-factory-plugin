@@ -22,8 +22,8 @@ test('intake commits pending work and returns the same ID after reopening', asyn
   const path = join(dir, 'queue.sqlite');
   const { hook } = register(path);
   const context = { channelId: 'telegram', accountId: 'default', parentConversationId: group,
-    conversationId: group + ':topic:27', senderId: '17', messageId: '123' };
-  const event = { ...context, channel: 'telegram', isGroup: true, commandAuthorized: true, threadId: 27, content: '/factory code smoke test', body: 'Telegram group ingress (decorated)' };
+    conversationId: group + ':topic:31', senderId: '17', messageId: '123' };
+  const event = { ...context, channel: 'telegram', isGroup: true, commandAuthorized: true, threadId: 31, content: '/factory code smoke test', body: 'Telegram group ingress (decorated)' };
   assert.equal((await hook({ ...event, commandAuthorized: false }, context)).reply.text, 'Factory request refused.');
   assert.equal((await hook({ ...event, threadId: 28 }, context)).reply.text, 'Factory request refused.');
   const receipt = await hook(event, context);
@@ -42,9 +42,9 @@ test('binding command requires the configured Telegram sender and exact topic', 
   const { command } = register('/unused/private/queue.sqlite');
   let requests = 0;
   const reply = { text: 'Native approval', interactive: {} };
-  const ctx = { channel: 'telegram', accountId: 'default', isAuthorizedSender: true, senderId: '17', from: 'telegram:group:' + group + ':topic:27', messageThreadId: 27,
+  const ctx = { channel: 'telegram', accountId: 'default', isAuthorizedSender: true, senderId: '17', from: 'telegram:group:' + group + ':topic:31', messageThreadId: 31,
     getCurrentConversationBinding: async () => null, requestConversationBinding: async () => { requests++; return { status: 'pending', reply }; } };
-  for (const override of [{ senderId: '18' }, { messageThreadId: 28 }, { accountId: 'other' }, { isAuthorizedSender: false }, { from: 'telegram:group:-9:topic:27' }]) await command.handler({ ...ctx, ...override });
+  for (const override of [{ senderId: '18' }, { messageThreadId: 30 }, { accountId: 'other' }, { isAuthorizedSender: false }, { from: 'telegram:group:-9:topic:31' }]) await command.handler({ ...ctx, ...override });
   assert.equal(requests, 0);
   assert.deepEqual(await command.handler(ctx), reply);
   assert.equal(requests, 1);

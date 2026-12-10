@@ -64,3 +64,40 @@ factory-ctl record-attempt /path/to/my-app fail "Database connection failed"
 # Reset and pass
 factory-ctl record-attempt /path/to/my-app pass "Database connected successfully"
 ```
+
+---
+
+## Gateway-native local autonomous execution
+
+Worker inference uses the OpenClaw plugin SDK api.runtime.llm.complete() from inside the running Gateway. The worker does not call Ollama HTTP, hard-code a model, or download one; OpenClaw selects the configured primary model and fallback chain.
+
+### Configure
+
+Set plugins.entries.agent-factory-pilot.config to include:
+
+- project: registered Factory project key.
+- localRepo: absolute WSL path to the target Git repository on main; never use /mnt/c/.
+- localState (optional): absolute WSL path for private state; default is <localRepo>/.factory-local.
+
+Queue and custody data remain inside this native Linux directory with mode 0700. The packaged local plugin does not register Telegram intake. The retained legacy source entry targets topic 31 only; topic 27 is retired.
+
+After installing this source version, reload the Gateway plugin and verify factory_local_tick is visible in the agent tool catalog. Then a daily 02:00 Europe/Berlin cron can invoke only that tool:
+
+    openclaw cron add --name "Agent Factory local queue" --cron "0 2 * * *" --tz Europe/Berlin --agent main --session isolated --tools factory_local_tick --message "Call factory_local_tick once. Report its returned result; do not claim completion unless it confirms completion." --no-deliver --timeout-seconds 0
+
+Run this only after verifying the tool is loaded. Confirm with openclaw cron list and inspect a run with openclaw cron runs <job-id>.
+
+### Queue work locally
+
+From this repository checkout, queue a spec against a clean target repository already on main:
+
+    node /path/to/agent-factory-plugin/bin/local-intake.js --repo /path/to/target-repo --project <project-key> --spec /path/to/requirements.md
+
+Replace --spec /path/to/requirements.md with --prompt "<short requirement>" to supply an inline requirement. Intake commits agents/specs/<workId>/spec.md, queues research followed by dependent spec, and sets automatic spec approval. It creates no branch. Successful work is custody-verified and fast-forward integrated into main only.
+
+### Verification
+
+- node --test test/*.test.cjs test/*.test.mjs passes.
+- <targetRepo>/.factory-local is on native WSL filesystem and mode 0700.
+- Queue database is <targetRepo>/.factory-local/queue.sqlite.
+- A cron run returns a tick result; verify the queue and git -C <targetRepo> log --oneline main for committed work.

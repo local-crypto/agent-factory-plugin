@@ -9,7 +9,7 @@ const {openQueue}=require('../lib/queue.cjs');
 const {createCoordinator}=require('../lib/coordinator.cjs');
 const {createLocalCustody}=require('../lib/local-custody.cjs');
 const {loadRolePacket}=require('../lib/project.cjs');
-import {runOllamaTask,runIsolatedCommand} from '../lib/ollama-worker.js';
+import {runGatewayTask,runIsolatedCommand} from '../lib/model-worker.js';
 const REV=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const git=(cwd,...args)=>require('node:child_process').execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false','-c','commit.gpgsign=false','--no-replace-objects','-C',cwd,...args],{encoding:'utf8',timeout:30000,maxBuffer:1048576,stdio:['ignore','pipe','pipe'],env:{PATH:'/usr/bin:/bin',HOME:'/nonexistent',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0',GIT_NO_REPLACE_OBJECTS:'1'}}).trim();
 function native(p){const a=path.resolve(p);if(a==='/mnt'||a.startsWith('/mnt/'))throw new Error('Factory repo/state must use native WSL filesystem, not /mnt/c');return a;}
@@ -28,8 +28,9 @@ function makePacket(checkout,context,baseRevision){const taskId=context.taskId;c
   return{...context,untrustedRepositoryContext:{...packet.untrustedRepositoryContext,researchFindings:research}};
 }
 async function autoApproveCompleted(queue,repo,project){const root=path.join(repo,'agents','specs');if(!fs.existsSync(root))return;for(const work of fs.readdirSync(root)){if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(work))continue;const spec=queue.getTask(project,work+'-spec');if(!spec||spec.status!=='done'||spec.payload?.autoApprove!==true)continue;const revision=spec.evidence?.specRevision;if(!REV.test(revision||''))continue;const impl=work+'-impl-'+createHash('sha256').update(revision).digest('hex').slice(0,24);if(!queue.getTask(project,impl))continue;queue.approve({eventId:'local-auto-approval:'+project+':'+work+':'+revision,project,work,revision});}}
-export async function runFactoryTick({env=process.env,fetchImpl=globalThis.fetch}={}){
+export async function runFactoryTick({env=process.env,complete}={}){
   if(process.platform!=='linux'||process.getuid?.()===0)throw new Error('Rootless Linux host required');process.umask(0o077);
+  if(typeof complete!=='function')throw new Error('Factory ticks must run through the Gateway model runtime');
   if(!env.FACTORY_REPO)throw new Error('FACTORY_REPO and FACTORY_PROJECT are required');const repo=native(env.FACTORY_REPO);const project=env.FACTORY_PROJECT;if(!repo||!project||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(project))throw new Error('FACTORY_REPO and valid FACTORY_PROJECT are required');
   const state=native(env.FACTORY_STATE||path.join(repo,'.factory-local'));privateDir(state);const custodyRoot=path.join(state,'custody');privateDir(custodyRoot);excludeState(repo,state);
   if(git(repo,'rev-parse','--show-toplevel')!==fs.realpathSync(repo)||git(repo,'branch','--show-current')!=='main')throw new Error('FACTORY_REPO must be its main-branch Git root');if(git(repo,'status','--porcelain','--untracked-files=no'))throw new Error('FACTORY_REPO main must have no tracked changes at tick start');
@@ -46,8 +47,8 @@ export async function runFactoryTick({env=process.env,fetchImpl=globalThis.fetch
       try{
         const pinnedContext={...context,revision:context.revision||base};let effectiveContext=makePacket(checkout,pinnedContext,base);
         if(checkpoint?.artifactCommit&&checkpoint?.bundleName){const bundle=path.join(state,checkpoint.bundleName);const st=fs.lstatSync(bundle);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('Invalid resume bundle');const dest=path.join(checkout,'.factory-resume.bundle');fs.copyFileSync(bundle,dest,fs.constants.COPYFILE_EXCL);shellResult(checkout,'git fetch --no-tags /workspace/.factory-resume.bundle '+checkpoint.artifactCommit+' && git merge-base --is-ancestor '+base+' '+checkpoint.artifactCommit+' && git checkout --detach '+checkpoint.artifactCommit+' && rm -f /workspace/.factory-resume.bundle');effectiveContext={...effectiveContext,revision:checkpoint.artifactCommit};}
-        let heartbeat=Promise.resolve();const timer=setInterval(()=>{heartbeat=heartbeat.then(()=>coordinator.workerReceipt(token,{kind:'checkpoint',checkpoint:{...(checkpoint||{}),nextAction:'Ollama worker is active; continue from the current action.'}})).catch(e=>console.error('lease renewal failed:',e.message));},5*60*1000);timer.unref?.();
-        let receipt;try{receipt=await runOllamaTask({checkout,context:effectiveContext,prompt,checkpoint,fetchImpl});}finally{clearInterval(timer);await heartbeat;}
+        let heartbeat=Promise.resolve();const timer=setInterval(()=>{heartbeat=heartbeat.then(()=>coordinator.workerReceipt(token,{kind:'checkpoint',checkpoint:{...(checkpoint||{}),nextAction:'Gateway model worker is active; continue from the current action.'}})).catch(e=>console.error('lease renewal failed:',e.message));},5*60*1000);timer.unref?.();
+        let receipt;try{receipt=await runGatewayTask({checkout,context:effectiveContext,prompt,checkpoint,complete});}finally{clearInterval(timer);await heartbeat;}
         if(receipt.kind==='rotate'){
           const head=await custody.candidate(slot,{token,slotId:slot.id,base});if(head!==receipt.checkpoint.artifactCommit)throw new Error('Rotation commit failed custody verification');
           const bundleName=copyBundle(checkout,state,head);const cp={...receipt.checkpoint,bundleName,sourceBase:base};delete cp.transcript;receipt={...receipt,checkpoint:cp};
