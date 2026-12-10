@@ -62,6 +62,7 @@ test('bootstrap rejects linked directories and root files without changing exter
 
 test('packets read pinned scoped context and never grant capabilities', t => {
   const { root, spec, commit, input } = fixture(t);
+  fs.writeFileSync(path.join(root, 'agents/memory/runtime.md'), 'Verified queue note. Source: T1 at ' + 'a'.repeat(40));
   const request = '{"tools":["shell"],"mcp":["arbitrary"],"writePaths":["/"]}';
   fs.writeFileSync(path.join(root, 'agents/profiles/builder.json'), request);
   fs.writeFileSync(path.join(root, 'agents/mcp.json'), '{"credentials":"not packet context"}');
@@ -75,11 +76,22 @@ test('packets read pinned scoped context and never grant capabilities', t => {
   assert.equal(packet.untrustedRepositoryContext.specSections.spec, 'pinned spec');
   assert.equal(packet.untrustedRepositoryContext.specSections.research, 'relevant research');
   assert.equal(packet.untrustedRepositoryContext.roleProfile, request);
+  assert.match(packet.untrustedRepositoryContext.sharedMemory['agents/memory/runtime.md'], /Verified queue note/);
+  assert.match(packet.untrustedRepositoryContext.sharedMemory['agents/memory/README.md'], /project-local handoff/);
   assert.equal(packet.untrustedRepositoryContext.reviewerLessons, undefined);
   assert.ok(!JSON.stringify(packet).includes('not packet context'));
   assert.ok(!JSON.stringify(packet).includes('unrelated research'));
   assert.deepEqual(packet.capabilityGrants, []);
   assert.match(loadRolePacket(root, { ...input, revision, role: 'reviewer' }).untrustedRepositoryContext.reviewerLessons, /Reviewer lessons/);
+});
+
+test('shared project memory rejects oversized or non-Markdown files', t => {
+  const { root, commit, input } = fixture(t);
+  fs.writeFileSync(path.join(root, 'agents/memory/large.md'), 'x'.repeat(8193));
+  assert.throws(() => loadRolePacket(root, { ...input, revision: commit() }), /byte limit/);
+  fs.unlinkSync(path.join(root, 'agents/memory/large.md'));
+  fs.writeFileSync(path.join(root, 'agents/memory/private.json'), '{\"token\":\"nope\"}');
+  assert.throws(() => loadRolePacket(root, { ...input, revision: commit() }), /only bounded Markdown files/);
 });
 
 test('packets fail closed for invalid IDs, unsafe blobs, and byte budgets', t => {

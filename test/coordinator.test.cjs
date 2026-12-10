@@ -13,13 +13,14 @@ function fixture(t) {
   const route = { account: 'pilot', group: '-123', topic: '27', project: 'pilot', repository: 'org/repo', branch: 'main', approvers: ['owner'] };
   const verified = new WeakMap(), dispatched = [];
   let now = 100, serial = 0, preparations = 0;
+  const requestedRevisions = [];
   let queue, c;
   function restart() {
     queue?.close();
     queue = openQueue(db, { clock: () => now, leaseMs: 10 });
     c = createCoordinator({ queue, routes: [route],
       authenticate: envelope => verified.get(envelope), prepare: (target, revision) => {
-        assert.equal(target.repository, 'org/repo'); preparations++;
+        assert.equal(target.repository, 'org/repo'); preparations++; requestedRevisions.push(revision);
         return { checkout: dir, revision: revision || base };
       }, query: () => 'answer', resolveSpec: (_target, _work, revision) => revision === spec ? spec : null,
       dispatch: packet => dispatched.push(packet), allocateWorker: () => String(++serial), packet: (_checkout, args) => args });
@@ -32,7 +33,7 @@ function fixture(t) {
     return e;
   }
   return { get c() { return c; }, envelope, restart, expire: () => { now += 11; }, dispatched,
-    get preparations() { return preparations; }, dir };
+    get preparations() { return preparations; }, requestedRevisions, dir };
 }
 test('exact trusted Telegram tuple; read-only query after bootstrap and durable deduplication', async t => {
   const f = fixture(t), query = { kind: 'query', prompt: 'Read the docs' };
@@ -62,6 +63,7 @@ test('research cannot release code; code requires exact authenticated approval',
   await finish(await f.c.start('pilot'));
   const author = await f.c.start('pilot');
   assert.equal(f.dispatched.at(-1).context.role, 'spec-author');
+  assert.equal(f.requestedRevisions.at(-1), undefined, 'dependent spec worker should prepare latest main to include research and shared memory');
   await assert.rejects(f.c.workerReceipt(author, { kind: 'finish', ok: true, specRevision: base }), /unverified/);
   await f.c.workerReceipt(author, { kind: 'finish', ok: true, specRevision: spec });
   assert.equal(await f.c.start('pilot'), null);
