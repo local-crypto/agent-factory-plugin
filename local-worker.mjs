@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { runFactoryTick } from './bin/factory-tick.js';
 const require = createRequire(import.meta.url);
 const { inspectQueue, openQueue } = require('./lib/queue.cjs');
+const { completeWithFallback } = require('./lib/model-router.cjs');
 
 const projectPattern = '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$';
 
@@ -50,8 +51,10 @@ export default defineToolPlugin({
       };
       return runFactoryTick({
         env,
-        complete: request => api.runtime.llm.complete({
-          ...request,
+        complete: request => completeWithFallback({
+          config: api.config,
+          request,
+          invoke: params => api.runtime.llm.complete(params),
           purpose: 'agent-factory.local-worker',
         }),
         onProgress: ({ phase, tasksProcessed }) => onUpdate?.({
