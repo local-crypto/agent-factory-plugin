@@ -25,6 +25,15 @@ test('completion falls through unavailable providers and stopReason=error in con
   assert.equal(result.text, 'ok');
 });
 
+test('regression: denied model override fails fast with the missing scoped-policy setting', async () => {
+  let calls = 0;
+  await assert.rejects(completeWithFallback({ config, request: {}, invoke: async () => {
+    calls += 1;
+    throw new Error('Plugin LLM completion cannot override the target model');
+  } }), /Gateway plugin LLM policy.*allowModelOverride/);
+  assert.equal(calls, 1, 'do not retry the same authorization denial against every model');
+});
+
 test('completion fails clearly after all configured models and preserves aborts', async () => {
   await assert.rejects(completeWithFallback({ config, request: {}, invoke: async () => { throw new Error('offline'); } }), /All configured Factory models failed.*offline/);
   const aborted = Object.assign(new Error('cancelled'), { name: 'AbortError' });
