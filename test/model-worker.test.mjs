@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { runGatewayTask } from '../lib/model-worker.js';
+
+function git(cwd, ...args) {
+  return execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'user.name=Factory Test', '-c', 'user.email=factory-test@example.invalid', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+test('regression: unsafe model paths are refused and the worker recovers within the same task', async t => {
+  const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-model-worker-'));
+  const outside = path.join(path.dirname(checkout), 'factory-outside-secret-' + path.basename(checkout));
+  t.after(() => { fs.rmSync(checkout, { recursive: true, force: true }); fs.rmSync(outside, { force: true }); });
+  fs.writeFileSync(path.join(checkout, 'AGENTS.md'), 'Verified fixture note for bounded worker context.');
+  fs.writeFileSync(outside, 'must never be read');
+  git(checkout, 'init', '-q', '-b', 'main');
+  git(checkout, 'add', 'AGENTS.md');
+  git(checkout, 'commit', '-q', '-m', 'fixture');
+
+  let calls = 0;
+  const result = await runGatewayTask({
+    checkout,
+    context: { role: 'researcher', workId: 'W1', taskId: 'T1' },
+    prompt: 'Read the project guide.',
+    complete: async request => {
+      calls += 1;
+      const history = request.messages[0].content;
+      if (calls === 1) return { text: JSON.stringify({ action: 'read', path: '.' }), usage: { totalTokens: 1 } };
+      if (calls === 2) {
+        assert.match(history, /Action failed safely: Unsafe checkout path/);
+        return { text: JSON.stringify({ action: 'read', path: '../' + path.basename(outside) }), usage: { totalTokens: 1 } };
+      }
+      if (calls === 3) {
+        assert.match(history, /Action failed safely: Unsafe checkout path/);
+        assert.doesNotMatch(history, /must never be read/);
+        return { text: JSON.stringify({ action: 'read', path: './AGENTS.md' }), usage: { totalTokens: 1 } };
+      }
+      if (calls === 4) {
+        assert.match(history, /Verified fixture note for bounded worker context/);
+        return { text: JSON.stringify({ action: 'finish', ok: true, summary: 'Recovered after invalid paths.' }), usage: { totalTokens: 1 } };
+      }
+      throw new Error('Unexpected additional model call');
+    },
+  });
+  assert.equal(result.kind, 'finish');
+  assert.equal(result.ok, true);
+  assert.equal(calls, 4);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'must never be read');
+});
