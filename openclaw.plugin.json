@@ -1,9 +1,9 @@
 {
   "id": "agent-factory-pilot",
   "name": "Agent Factory local execution",
-  "description": "Drains eligible Factory tasks sequentially using Gateway model routing and exposes read-only queue status.",
+  "description": "Drains eligible Factory tasks sequentially using Gateway model routing, exposes read-only queue status, and queues linked requirement changes.",
   "contracts": {
-    "tools": ["factory_local_tick", "factory_queue_status"]
+    "tools": ["factory_local_tick", "factory_queue_status", "factory_request_change"]
   },
   "configSchema": {
     "type": "object",

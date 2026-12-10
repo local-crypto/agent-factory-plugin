@@ -2,10 +2,11 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { runFactoryTick } from './bin/factory-tick.js';
 const require = createRequire(import.meta.url);
-const { inspectQueue } = require('./lib/queue.cjs');
+const { inspectQueue, openQueue } = require('./lib/queue.cjs');
 
 const projectPattern = '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$';
 
@@ -59,6 +60,23 @@ export default defineToolPlugin({
           progress: { text: phase === 'task-started' ? 'Factory queue: task started; it will continue automatically.' : phase === 'task-active' ? 'Factory queue: current task is still running; its lease/checkpoint was refreshed.' : 'Factory queue: ' + tasksProcessed + ' task(s) finished; checking the next eligible task.', visibility: 'channel', privacy: 'public', id: 'factory-queue-progress' },
         }),
       });
+    },
+  }), tool({
+    name: 'factory_request_change',
+    label: 'Queue requirements change',
+    description: 'Queue an owner-confirmed requirements change for an existing approved Factory work item. It waits behind the active task, then receives a fresh worker on latest local main; it never edits an active worker packet.',
+    parameters: Type.Object({ workId: Type.String({ pattern: projectPattern }), prompt: Type.String({ minLength: 1, maxLength: 8192 }) }, { additionalProperties: false }),
+    async execute({ workId, prompt }, config) {
+      if (typeof config.localRepo !== 'string' || !path.isAbsolute(config.localRepo)) throw new Error('Configure an absolute Factory localRepo before queueing changes');
+      const repo = path.resolve(config.localRepo);
+      if (repo !== config.localRepo || repo === '/mnt' || repo.startsWith('/mnt/')) throw new Error('localRepo must be a canonical native Linux path');
+      const state = path.resolve(config.localState || path.join(repo, '.factory-local'));
+      if (state !== (config.localState || path.join(repo, '.factory-local')) || state === '/mnt' || state.startsWith('/mnt/')) throw new Error('Factory state must be a canonical native Linux path');
+      const queuePath = path.join(state, 'queue.sqlite');
+      if (!existsSync(queuePath)) throw new Error('Factory queue is not initialized');
+      const queue = openQueue(queuePath);
+      try { return queue.requestChange({ eventId: randomUUID(), project: config.project, work: workId, prompt }); }
+      finally { queue.close(); }
     },
   }), tool({
     name: 'factory_queue_status',

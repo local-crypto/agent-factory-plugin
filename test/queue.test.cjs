@@ -121,3 +121,28 @@ test('restart resumes checkpoint after expiry; rotation fences without another a
   b.finish(rotated, { ok: true });
   assert.equal(b.claim('p', 'replacement').id, 'newer');
 });
+
+test('owner changes create a dependent fresh spec work item; workers can file bounded follow-ups', t => {
+  const { open } = fixture(t);
+  const q = open();
+  intake(q, [{ id: 'impl', kind: 'implementation', revision: 'r1' }]);
+  q.approve({ eventId: 'approval', project: 'p', work: 'w', revision: 'r1' });
+  const active = q.claim('p', 'builder-1');
+  assert.equal(active.id, 'impl');
+  const change = q.requestChange({ eventId: 'change-event', project: 'p', work: 'w', prompt: 'Add a dark mode preference and acceptance tests.' });
+  assert.equal(change.parentWork, 'w');
+  assert.equal(q.getTask('p', change.taskId).kind, 'spec');
+  assert.equal(q.getTask('p', change.taskId).payload.useLatestMain, true);
+  assert.equal(q.claim('p', 'builder-2'), null);
+  assert.throws(() => q.requestChange({ eventId: 'bad', project: 'p', work: 'missing', prompt: 'change' }), /approved implementation/);
+  assert.throws(() => q.finish(active, { ok: true, followups: Array(6).fill('too many') }), /at most five/);
+  q.finish(active, { ok: true, followups: ['Fix the uncovered keyboard focus regression.'] });
+  const followup = q.claim('p', 'fresh-worker-1');
+  assert.match(followup.id, /^w-follow-/);
+  assert.equal(followup.payload.parentTaskId, 'impl');
+  q.finish(followup, { ok: true });
+  const nextChange = q.claim('p', 'fresh-worker-2');
+  assert.equal(nextChange.id, change.taskId);
+  assert.equal(nextChange.kind, 'spec');
+  assert.equal(nextChange.payload.parentWork, 'w');
+});
