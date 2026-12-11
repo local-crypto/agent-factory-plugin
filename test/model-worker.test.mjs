@@ -79,3 +79,29 @@ test('regression: malformed checkpoint at the token cap still produces a resumab
   assert.equal(result.checkpoint.sessionTokens, 0);
   assert.equal(calls, 2);
 });
+
+test('regression: failed or non-builder workers cannot attach implementation follow-ups', async t => {
+  for (const { role, ok, expected } of [
+    { role: 'builder', ok: false, expected: false },
+    { role: 'researcher', ok: true, expected: false },
+    { role: 'builder', ok: true, expected: true },
+  ]) {
+    const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-followups-worker-'));
+    t.after(() => fs.rmSync(checkout, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(checkout, 'AGENTS.md'), 'Fixture.');
+    git(checkout, 'init', '-q', '-b', 'main');
+    git(checkout, 'add', 'AGENTS.md');
+    git(checkout, 'commit', '-q', '-m', 'fixture');
+    const result = await runGatewayTask({
+      checkout,
+      context: { role, workId: 'W1', taskId: 'followup-policy' },
+      prompt: 'Complete the task and report any verified follow-ups.',
+      complete: async () => ({
+        text: JSON.stringify({ action: 'finish', ok, summary: 'Fixture result.', followups: ['Fix the verified issue.'] }),
+        usage: { totalTokens: 1 },
+      }),
+    });
+    assert.equal(result.ok, ok);
+    assert.equal(result.followups.length > 0, expected);
+  }
+});
