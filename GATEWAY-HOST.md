@@ -2,6 +2,12 @@
 
 Validated against the installed OpenClaw 2026.12.3 public plugin docs and SDK types. This is a library adapter, not an installed plugin or a live pilot.
 
+## Read-only Google Cloud MCP bridge
+
+The bin/gcloud-readonly-mcp.cjs entry exposes a deliberately narrow local MCP stdio server backed by the installed gcloud CLI. It uses execFile with fixed argument arrays (never a shell), validates project and region identifiers, caps list operations at 200 items, caps output at 1 MiB, and has no create/update/delete tools. Authentication remains in gcloud's local credential store; the MCP process does not ask for or print tokens. Configure a dedicated Google identity with only the IAM roles needed for inventory reads before enabling it. This is not the full Google Cloud MCP suite.
+
+The existing Google npm MCP packages were not left enabled because their installed dependency audit reported a high-severity Zod advisory. Google's hosted Cloud CLI MCP requires OAuth setup incompatible with this Gateway's current dynamic-client-registration flow. A no-credential local probe should return an MCP tool error; credentialed live Cloud calls remain unverified until the operator signs in. Regression coverage is in test/gcloud-readonly.test.cjs.
+
 ## T4: admission and execution
 
 A trusted plugin's register function can call `registerTelegramIngress(api, { compose, respond })` (see `lib/gateway-host.cjs`). `compose({ authenticate })` supplies the private coordinator using the provided one-shot authenticator. Route/approver configuration stays with the trusted coordinator; approver IDs are channel-scoped numeric Telegram sender IDs, not Gateway profile IDs. The adapter parses explicit `/factory query|research|code <text>` or `/factory approve <work> <commit>` from the admitted hook body. It deliberately does not accept metadata, session-key guesses, model text, or payload-declared identity. Message ID is the stable intake dedupe key within the exact account/group/topic route. The optional trusted formatter controls the visible reply.
